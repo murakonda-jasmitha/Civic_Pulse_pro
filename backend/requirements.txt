@@ -1,0 +1,17 @@
+Django>=5.1
+djangorestframework>=3.15.2
+djangorestframework-simplejwt>=5.3.1
+django-cors-headers>=4.6.0
+django-filter>=24.3
+PyMySQL>=1.1.1
+mysql-connector-python>=9.0.0
+pillow>=11.0.0
+python-dotenv>=1.0.1
+requests>=2.32.3
+whitenoise>=6.8.2
+gunicorn>=23.0.0
+pytest>=8.3.0
+pytest-django>=4.9.0
+openpyxl>=3.1.5
+certifi>=2024.8.30
+cryptography>=43.0.0
