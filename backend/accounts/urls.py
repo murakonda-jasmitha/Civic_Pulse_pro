@@ -3,6 +3,9 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 from .views import (
     AdminAuditLogListView,
+    AdminSystemConfigView,
+    AdminTestEmailView,
+    AdminTestRazorpayView,
     AdminUserViewSet,
     AuthorityListView,
     ChangePasswordView,
@@ -26,5 +29,8 @@ urlpatterns = [
     path("auth/reset-password/", ResetPasswordView.as_view(), name="auth-reset-password"),
     path("authorities/", AuthorityListView.as_view(), name="authority-list"),
     path("admin/audit-logs/", AdminAuditLogListView.as_view(), name="admin-audit-logs"),
+    path("admin/system-config/", AdminSystemConfigView.as_view(), name="admin-system-config"),
+    path("admin/system-config/test-email/", AdminTestEmailView.as_view(), name="admin-system-config-test-email"),
+    path("admin/system-config/test-razorpay/", AdminTestRazorpayView.as_view(), name="admin-system-config-test-razorpay"),
     path("", include(router.urls)),
 ]

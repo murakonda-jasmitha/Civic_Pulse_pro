@@ -169,3 +169,10 @@ export const financeApi = {
   adminDashboard: (params) => api.get("/finance/dashboard/admin/", { params }).then((r) => r.data),
   workerDashboard: () => api.get("/finance/dashboard/worker/").then((r) => r.data),
 };
+
+export const systemConfigApi = {
+  getConfig: () => api.get("/admin/system-config/").then((r) => r.data),
+  updateConfig: (payload) => api.patch("/admin/system-config/", payload).then((r) => r.data),
+  testEmail: (payload) => api.post("/admin/system-config/test-email/", payload).then((r) => r.data),
+  testRazorpay: () => api.post("/admin/system-config/test-razorpay/").then((r) => r.data),
+};

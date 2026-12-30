@@ -1,6 +1,7 @@
 from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
+from accounts.email_utils import send_complaint_notification_email
 from accounts.models import CustomUser
 from complaints.models import (
     Complaint,
@@ -134,13 +135,16 @@ def check_and_escalate_overdue_complaints() -> dict:
                     metadata={"stage": stage, "hours_overdue": round(hours_overdue, 2)},
                 )
                 for user in recipients:
+                    title = f"SLA Escalation (Stage {stage}): {complaint.reference_id}"
+                    msg = f"{complaint.title} is overdue by {hours_overdue:.1f} hours."
                     Notification.objects.create(
                         recipient=user,
                         complaint=complaint,
                         notification_type=Notification.NotificationType.SLA_ESCALATION,
-                        title=f"SLA Escalation (Stage {stage}): {complaint.reference_id}",
-                        message=f"{complaint.title} is overdue by {hours_overdue:.1f} hours.",
+                        title=title,
+                        message=msg,
                     )
+                    send_complaint_notification_email(user, complaint, title, msg)
                     notifications_sent += 1
 
                 escalations_created += 1

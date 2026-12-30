@@ -4,7 +4,8 @@ import os
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-load_dotenv(BASE_DIR / ".env")
+ENV_FILE_PATH = BASE_DIR / ".env"
+load_dotenv(ENV_FILE_PATH)
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-insecure-change-in-production-civicpulse")
 DEBUG = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
@@ -129,6 +130,8 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip()
 
 # FinTech / Payment Gateway & Sensitive Data Encryption Configuration
+PAYMENT_MODE = os.getenv("PAYMENT_MODE", "SANDBOX").strip().upper()
+ALLOW_LIVE_PAYMENTS = os.getenv("ALLOW_LIVE_PAYMENTS", "False").lower() in ("true", "1", "yes")
 BANK_ENCRYPTION_KEY = os.getenv("BANK_ENCRYPTION_KEY", "").strip()
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
@@ -141,6 +144,8 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes")
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "False").lower() in ("true", "1", "yes")
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "10"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").strip()
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "CivicPulse <noreply@civicpulse.gov.in>").strip()
@@ -150,6 +155,8 @@ EMAIL_BACKEND = os.getenv(
     if EMAIL_HOST
     else "django.core.mail.backends.console.EmailBackend",
 )
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 SANDBOX_RETURN_RESET_TOKEN = (
     os.getenv("SANDBOX_RETURN_RESET_TOKEN", str(DEBUG)).lower() in ("true", "1", "yes")
     and not EMAIL_HOST

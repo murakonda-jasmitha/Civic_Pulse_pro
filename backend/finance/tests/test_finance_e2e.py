@@ -1028,3 +1028,288 @@ def test_razorpay_order_webhook_amount_check_payout_mock_inactive_guard_and_emai
     )
     assert inact_res.status_code == 400
     assert "Inactive workers" in str(inact_res.data)
+
+    # Settle payout via RazorpayX webhook (payout.processed) then reverse via payout.reversed
+    settled_body = json.dumps({
+        "event": "payout.processed",
+        "payload": {"payout": {"entity": {"id": "pout_RZP_BANK_777", "amount": 40000}}},
+    }).encode("utf-8")
+    assert anon.post(
+        "/api/finance/withdrawals/payout-webhook/",
+        data=settled_body,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE=compute_webhook_signature(settled_body, provider="RAZORPAY"),
+    ).status_code == 200
+    assert WorkerWallet.objects.get(worker=worker_obj).total_withdrawn == Decimal("400.00")
+
+    rev_body = json.dumps({
+        "event": "payout.reversed",
+        "payload": {"payout": {"entity": {"id": "pout_RZP_BANK_777", "amount": 40000, "failure_reason": "Account frozen"}}},
+    }).encode("utf-8")
+    rev_res = anon.post(
+        "/api/finance/withdrawals/payout-webhook/",
+        data=rev_body,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE=compute_webhook_signature(rev_body, provider="RAZORPAY"),
+    )
+    assert rev_res.status_code == 200
+    assert rev_res.data["withdrawal_status"] == "REVERSED"
+    w_after_rev = WorkerWallet.objects.get(worker=worker_obj)
+    assert w_after_rev.total_withdrawn == Decimal("0.00")
+    assert w_after_rev.available_balance == Decimal("1000.00")
+
+    # Donation refund webhook debits remaining department balance (₹4,000 remaining from ₹5,000 - ₹1,000) cleanly or logs discrepancy
+    refund_body = json.dumps({
+        "event": "payment.refunded",
+        "payload": {
+            "payment": {"entity": {"id": "pay_RZP_VALID1", "order_id": "order_RZP_999111"}},
+            "refund": {"entity": {"payment_id": "pay_RZP_VALID1", "amount": 500000}},
+        },
+    }).encode("utf-8")
+    refund_res = anon.post(
+        "/api/finance/donations/webhook/",
+        data=refund_body,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE=compute_webhook_signature(refund_body, provider="RAZORPAY"),
+    )
+    # Available dept balance is 4000 < 5000 refund, so safely flags reconciliation discrepancy rather than going negative!
+    assert refund_res.status_code == 200
+    assert refund_res.data["status"] == "requires_admin_reconciliation"
+    assert DepartmentAccount.objects.get(department=eng).available_balance == Decimal("4000.00")
+
+    # Also verify full debited refund on another donation where department balance covers refund
+    with patch("finance.services.gateway_service.requests.post", return_value=mock_order_resp):
+        pass
+    mock_o2 = MagicMock()
+    mock_o2.json.return_value = {"id": "order_RZP_REF2", "amount": 100000, "currency": "INR"}
+    mock_o2.raise_for_status.return_value = None
+    with patch("finance.services.gateway_service.requests.post", return_value=mock_o2):
+        init2 = anon.post(
+            "/api/finance/donations/initiate/",
+            {"department": eng.id, "donor_name": "Donor2", "donor_email": "d2@civic.in", "amount": "1000.00"},
+            format="json",
+        )
+        assert init2.status_code == 201
+    sig2 = compute_payment_signature("RAZORPAY", "order_RZP_REF2", "pay_RZP_REF2")
+    assert anon.post(
+        "/api/finance/donations/verify/",
+        {"order_id": "order_RZP_REF2", "payment_id": "pay_RZP_REF2", "signature": sig2},
+        format="json",
+    ).status_code == 200
+    assert DepartmentAccount.objects.get(department=eng).available_balance == Decimal("5000.00")
+
+    ref2_body = json.dumps({
+        "event": "refund.processed",
+        "payload": {
+            "payment": {"entity": {"id": "pay_RZP_REF2", "order_id": "order_RZP_REF2"}},
+            "refund": {"entity": {"payment_id": "pay_RZP_REF2", "amount": 100000}},
+        },
+    }).encode("utf-8")
+    ref2_res = anon.post(
+        "/api/finance/donations/webhook/",
+        data=ref2_body,
+        content_type="application/json",
+        HTTP_X_RAZORPAY_SIGNATURE=compute_webhook_signature(ref2_body, provider="RAZORPAY"),
+    )
+    assert ref2_res.status_code == 200
+    assert ref2_res.data["status"] == "refunded_debited"
+    assert ref2_res.data["donation_status"] == "REFUNDED"
+    assert DepartmentAccount.objects.get(department=eng).available_balance == Decimal("4000.00")
+
+    # Verify ledger reconciliation passes cleanly after reversals & refunds, and SMTP failures never crash user workflows
+    call_command("reconcile_ledger")
+    with patch("accounts.email_utils.send_mail", side_effect=RuntimeError("SMTP unreachable")):
+        reg_res = anon.post(
+            "/api/auth/register/",
+            {
+                "username": "smtp_resilient_citizen",
+                "email": "resilient@civic.in",
+                "password": "StrongPass@2026",
+                "confirm_password": "StrongPass@2026",
+                "first_name": "Resilient",
+                "last_name": "Citizen",
+            },
+            format="json",
+        )
+        assert reg_res.status_code == 201
+
+
+@pytest.mark.django_db
+def test_production_settings_hardening_and_sla_command():
+    import importlib
+    import os
+    from unittest.mock import patch as mock_patch
+    from django.core.exceptions import ImproperlyConfigured
+
+    valid_prod_env = {
+        "SECRET_KEY": "prod-test-strong-secret-key-at-least-40-chars-long",
+        "ALLOWED_HOSTS": "civicpulse-api.onrender.com",
+        "DB_HOST": "gateway01.ap-northeast-1.prod.aws.tidbcloud.com",
+        "DB_PASSWORD": "strong_tidb_password",
+        "BANK_ENCRYPTION_KEY": "strong-fernet-seed-key-separate-from-django",
+        "CORS_ALLOWED_ORIGINS": "https://civicpulse.vercel.app",
+        "PAYMENT_MODE": "TEST",
+        "ALLOW_LIVE_PAYMENTS": "False",
+    }
+    with mock_patch.dict(os.environ, valid_prod_env, clear=False):
+        import config.settings.prod as prod_settings
+        importlib.reload(prod_settings)
+        assert prod_settings.DEBUG is False
+        assert prod_settings.SANDBOX_RETURN_RESET_TOKEN is False
+        assert prod_settings.CORS_ALLOW_ALL_ORIGINS is False
+        assert "https://civicpulse.vercel.app" in prod_settings.CSRF_TRUSTED_ORIGINS
+        assert prod_settings.X_FRAME_OPTIONS == "DENY"
+        assert prod_settings.SECURE_CONTENT_TYPE_NOSNIFF is True
+        assert prod_settings.DATABASES["default"]["ENGINE"] == "config.db_backends.tidb"
+
+    # Reject insecure default SECRET_KEY in prod settings
+    bad_secret_env = {**valid_prod_env, "SECRET_KEY": "dev-insecure-change-in-production-civicpulse"}
+    with mock_patch.dict(os.environ, bad_secret_env, clear=False):
+        with pytest.raises(ImproperlyConfigured, match="SECRET_KEY"):
+            importlib.reload(prod_settings)
+
+    # Reject unapproved rzp_live_ key when ALLOW_LIVE_PAYMENTS is False
+    bad_live_env = {
+        **valid_prod_env,
+        "RAZORPAY_KEY_ID": "rzp_live_123456",
+        "RAZORPAY_KEY_SECRET": "sec_live",
+        "RAZORPAY_WEBHOOK_SECRET": "wh_live",
+    }
+    with mock_patch.dict(os.environ, bad_live_env, clear=False):
+        with pytest.raises(ImproperlyConfigured, match="ALLOW_LIVE_PAYMENTS"):
+            importlib.reload(prod_settings)
+
+    call_command("check_sla")
+    call_command("reconcile_ledger")
+
+
+@pytest.mark.django_db
+@override_settings(
+    PAYMENT_MODE="SANDBOX",
+    RAZORPAY_KEY_ID="",
+    RAZORPAY_KEY_SECRET="",
+    RAZORPAY_WEBHOOK_SECRET="",
+    BANK_ENCRYPTION_KEY="",
+    EMAIL_HOST="",
+    EMAIL_HOST_USER="",
+    EMAIL_HOST_PASSWORD="",
+)
+def test_admin_system_config_rbac_masking_validation_smtp_and_razorpay(tmp_path, finance_seed):
+    import os
+    from accounts.models import AdminAuditLog
+
+    temp_env = tmp_path / ".env"
+    temp_env.write_text("SECRET_KEY=existing_secret_do_not_touch\nDB_PASSWORD=top_secret_db\n", encoding="utf-8")
+
+    admin_user = finance_seed["admin"]
+    eng = finance_seed["eng"]
+
+    citizen = CustomUser.objects.create_user(
+        username="cfg_citizen", email="cfg_c@civic.in", password="Password123!", role=CustomUser.Role.CITIZEN
+    )
+    authority = CustomUser.objects.create_user(
+        username="cfg_auth", email="cfg_a@civic.in", password="Password123!", role=CustomUser.Role.AUTHORITY, department=eng
+    )
+    anon = APIClient()
+    cit_client = APIClient()
+    cit_client.force_authenticate(user=citizen)
+    auth_client = APIClient()
+    auth_client.force_authenticate(user=authority)
+    admin_client = APIClient()
+    admin_client.force_authenticate(user=admin_user)
+
+    with override_settings(ENV_FILE_PATH=temp_env), patch.dict(os.environ, {}, clear=False):
+        # 1. RBAC: Unauthenticated (401), Citizen (403), Authority (403)
+        assert anon.get("/api/admin/system-config/").status_code == 401
+        assert cit_client.get("/api/admin/system-config/").status_code == 403
+        assert auth_client.get("/api/admin/system-config/").status_code == 403
+        assert cit_client.patch("/api/admin/system-config/", {"confirmed": True, "frontend_url": "http://x.com"}, format="json").status_code == 403
+        assert auth_client.post("/api/admin/system-config/test-email/", {"recipient_email": "x@y.com"}, format="json").status_code == 403
+        assert auth_client.post("/api/admin/system-config/test-razorpay/").status_code == 403
+
+        # 2. Admin GET returns masked metadata only
+        get_res = admin_client.get("/api/admin/system-config/")
+        assert get_res.status_code == 200
+        assert "audit_items" in get_res.data
+        assert "top_secret_db" not in json.dumps(get_res.data)
+
+        # 3. Validation guards: unconfirmed, LIVE mode, security keys, and BANK_ENCRYPTION_KEY protection
+        assert admin_client.patch("/api/admin/system-config/", {"confirmed": False, "payment_mode": "TEST"}, format="json").status_code == 400
+        assert admin_client.patch("/api/admin/system-config/", {"confirmed": True, "payment_mode": "LIVE"}, format="json").status_code == 400
+        assert admin_client.patch("/api/admin/system-config/", {"confirmed": True, "SECRET_KEY": "hacked"}, format="json").status_code == 400
+        assert admin_client.patch("/api/admin/system-config/", {"confirmed": True, "razorpay_key_id": "rzp_live_12345", "razorpay_key_secret": "s"}, format="json").status_code == 400
+
+        # Create a worker with encrypted bank account -> BANK_ENCRYPTION_KEY becomes locked
+        _create_worker_via_api(admin_client, eng.id, 955, active=True)
+        wb = WorkerBankAccount.objects.create(
+            worker=Worker.objects.get(department=eng),
+            account_holder_name="Test Holder",
+            ifsc_code="SBIN0001234",
+            bank_name="SBI",
+        )
+        wb.set_account_number("999988887777")
+        wb.save()
+        lock_res = admin_client.patch(
+            "/api/admin/system-config/",
+            {"confirmed": True, "bank_encryption_key": "new_key_that_would_break_existing_records_32chars"},
+            format="json",
+        )
+        assert lock_res.status_code == 400
+
+        # 4. Valid Razorpay Test + SMTP configuration update (written to isolated temp_env, never real .env)
+        upd_res = admin_client.patch(
+            "/api/admin/system-config/",
+            {
+                "confirmed": True,
+                "payment_mode": "TEST",
+                "razorpay_key_id": "rzp_test_9988776655",
+                "razorpay_key_secret": "super_secret_rzp_val",
+                "razorpay_webhook_secret": "super_secret_wh_val",
+                "email_host": "smtp.test.local",
+                "email_port": 587,
+                "email_use_tls": True,
+                "email_host_user": "civic_mailer",
+                "email_host_password": "super_secret_smtp_pw",
+                "default_from_email": "CivicPulse <noreply@civic.test>",
+                "frontend_url": "https://civic.vercel.app",
+            },
+            format="json",
+        )
+        assert upd_res.status_code == 200
+        serialized = json.dumps(upd_res.data)
+        assert "super_secret_rzp_val" not in serialized
+        assert "super_secret_wh_val" not in serialized
+        assert "super_secret_smtp_pw" not in serialized
+        assert upd_res.data["config"]["payment"]["razorpay_key_id"] == "rzp_test_****6655"
+        assert upd_res.data["config"]["payment"]["razorpay_key_secret_configured"] is True
+
+        # Verify unrelated DB_PASSWORD preserved in env file & audit log records key names only
+        env_text = temp_env.read_text(encoding="utf-8")
+        assert "DB_PASSWORD=top_secret_db" in env_text
+        assert "RAZORPAY_KEY_ID=rzp_test_9988776655" in env_text
+        audit = AdminAuditLog.objects.filter(action="SYSTEM_CONFIG_UPDATED").first()
+        assert audit is not None
+        assert "super_secret_rzp_val" not in json.dumps(audit.details)
+        assert "super_secret_smtp_pw" not in json.dumps(audit.details)
+
+        # 5. Admin Test Email endpoint using configured locmem backend cleanly sends
+        mail.outbox.clear()
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            em_res = admin_client.post(
+                "/api/admin/system-config/test-email/",
+                {"recipient_email": "verify@civic.test"},
+                format="json",
+            )
+            assert em_res.status_code == 200
+            assert len(mail.outbox) == 1
+            assert "SMTP Configuration Test" in mail.outbox[0].subject
+
+        # 6. Admin Safe Razorpay Test Connection endpoint (read-only orders ping)
+        mock_ping = MagicMock()
+        mock_ping.status_code = 200
+        with patch("accounts.env_config_service.requests.get", return_value=mock_ping) as mock_get:
+            rzp_res = admin_client.post("/api/admin/system-config/test-razorpay/")
+            assert rzp_res.status_code == 200
+            assert rzp_res.data["connected"] is True
+            assert rzp_res.data["mode"] == "TEST"
+            assert mock_get.called

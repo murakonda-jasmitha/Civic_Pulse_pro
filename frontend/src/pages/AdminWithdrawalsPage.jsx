@@ -71,6 +71,7 @@ export function AdminWithdrawalsPage() {
           <option value="SUCCESSFUL">Successful</option>
           <option value="FAILED">Failed</option>
           <option value="REJECTED">Rejected</option>
+          <option value="REVERSED">Reversed</option>
         </select>
       </div>
 

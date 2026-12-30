@@ -2,12 +2,15 @@ import uuid
 from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
+from accounts.email_utils import send_donation_confirmation_email
+from accounts.models import AdminAuditLog, CustomUser
 from departments.models import Department
 from finance.models import (
     DepartmentAccount,
     DepartmentAccountTransaction,
     Donation,
 )
+from notifications.models import Notification
 from finance.services.distribution_service import evaluate_department_threshold
 from finance.services.gateway_service import (
     create_donation_gateway_order,
@@ -184,7 +187,94 @@ def verify_and_credit_donation(
         donation.department_id,
         trigger_source="AUTO_THRESHOLD",
     )
+    send_donation_confirmation_email(donation)
     return donation, True, dist_result
+
+
+@transaction.atomic
+def refund_donation_from_webhook(
+    *,
+    order_id: str | None = None,
+    payment_id: str | None = None,
+    refund_amount_paise: int | None = None,
+    reason: str = "",
+) -> tuple[Donation, str]:
+    """
+    Idempotently handle gateway payment.refunded / refund.processed webhooks.
+    Debits DepartmentAccount via DONATION_REFUND_DEBIT if available funds allow,
+    or flags an auditable discrepancy without forcing negative balances.
+    """
+    qs = Donation.objects.select_for_update().select_related("department")
+    if payment_id:
+        donation = qs.filter(gateway_payment_id=payment_id).first()
+    else:
+        donation = None
+    if not donation and order_id:
+        donation = qs.filter(gateway_order_id=order_id).first()
+    if not donation:
+        raise Donation.DoesNotExist("Donation matching refund webhook was not found.")
+
+    if donation.status == Donation.Status.REFUNDED:
+        return donation, "ALREADY_REFUNDED"
+
+    if not donation.credited_to_department:
+        donation.status = Donation.Status.FAILED
+        donation.save(update_fields=["status", "updated_at"])
+        return donation, "MARKED_FAILED_UNCREDITED"
+
+    refund_amt = (
+        (Decimal(int(refund_amount_paise)) / Decimal("100")).quantize(Decimal("0.01"))
+        if refund_amount_paise is not None
+        else donation.amount
+    )
+    if refund_amt <= Decimal("0.00") or refund_amt > donation.amount:
+        raise ValueError("Invalid refund amount exceeding original donation.")
+
+    account = DepartmentAccount.objects.select_for_update().get(department=donation.department)
+    if account.available_balance >= refund_amt:
+        account.available_balance = (account.available_balance - refund_amt).quantize(Decimal("0.01"))
+        account.save(update_fields=["available_balance", "updated_at"])
+        DepartmentAccountTransaction.objects.create(
+            account=account,
+            transaction_type=DepartmentAccountTransaction.TransactionType.DONATION_REFUND_DEBIT,
+            amount=refund_amt,
+            balance_after=account.available_balance,
+            reference_id=f"DEPT-RFD-{donation.transaction_id}",
+            description=f"Gateway refund processed for {donation.transaction_id} ({reason or 'webhook'}).",
+            metadata={"donation_id": donation.id, "payment_id": donation.gateway_payment_id},
+        )
+        donation.status = Donation.Status.REFUNDED
+        donation.save(update_fields=["status", "updated_at"])
+        AdminAuditLog.objects.create(
+            action="DONATION_REFUNDED",
+            target_type="Donation",
+            target_id=donation.transaction_id,
+            details={"amount": str(refund_amt), "department": donation.department.code},
+        )
+        return donation, "REFUNDED_DEBITED"
+
+    # Available funds were already distributed; record an auditable discrepancy alert cleanly
+    AdminAuditLog.objects.create(
+        action="DONATION_REFUND_DISCREPANCY",
+        target_type="Donation",
+        target_id=donation.transaction_id,
+        details={
+            "refund_amount": str(refund_amt),
+            "available_balance": str(account.available_balance),
+            "department": donation.department.code,
+        },
+    )
+    for admin_u in CustomUser.objects.filter(role=CustomUser.Role.ADMIN, is_active=True):
+        Notification.objects.create(
+            recipient=admin_u,
+            notification_type=Notification.NotificationType.SYSTEM,
+            title=f"Donation Refund Discrepancy: {donation.transaction_id}",
+            message=(
+                f"Gateway refunded INR {refund_amt} for {donation.department.name}, "
+                f"but only INR {account.available_balance} remains available for offset."
+            ),
+        )
+    return donation, "REQUIRES_ADMIN_RECONCILIATION"
 
 
 @transaction.atomic

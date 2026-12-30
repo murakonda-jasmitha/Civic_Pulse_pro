@@ -1,11 +1,18 @@
 from django.conf import settings
 from django.core import signing
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import generics, status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
-from .email_utils import send_password_reset_email
+from .email_utils import send_password_reset_email, send_registration_welcome_email
+from .env_config_service import (
+    build_system_config_snapshot,
+    run_razorpay_test_connection_check,
+    run_smtp_test,
+    update_system_config,
+)
 from .models import AdminAuditLog, CustomUser
 from .permissions import IsAuthorityOrAdmin, IsSuperAdmin
 from .serializers import (
@@ -33,6 +40,7 @@ class RegisterView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        send_registration_welcome_email(user)
         refresh = RefreshToken.for_user(user)
         return Response(
             {
@@ -209,3 +217,61 @@ class AdminAuditLogListView(generics.ListAPIView):
     permission_classes = [IsSuperAdmin]
     serializer_class = AdminAuditLogSerializer
     queryset = AdminAuditLog.objects.select_related("actor").all()
+
+
+class AdminSystemConfigView(APIView):
+    """Admin-only System Configuration / Environment Settings inspection and safe update endpoint."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def get(self, request):
+        return Response(build_system_config_snapshot())
+
+    def put(self, request):
+        return self._save(request)
+
+    def patch(self, request):
+        return self._save(request)
+
+    def _save(self, request):
+        try:
+            res = update_system_config(payload=request.data or {}, admin_user=request.user)
+        except (DjangoValidationError, ValueError) as exc:
+            msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            return Response({"detail": msg}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(res)
+
+
+class AdminTestEmailView(APIView):
+    """Admin-only SMTP delivery test without exposing SMTP credentials."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        recipient = (request.data.get("recipient_email") or request.user.email or "").strip()
+        if not recipient:
+            return Response({"detail": "recipient_email is required."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            res = run_smtp_test(recipient)
+        except Exception as exc:
+            return Response(
+                {"detail": f"SMTP test failed: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(res)
+
+
+class AdminTestRazorpayView(APIView):
+    """Admin-only safe Razorpay Test Mode connection check (read-only orders ping)."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        try:
+            res = run_razorpay_test_connection_check()
+        except Exception as exc:
+            return Response(
+                {"detail": f"Razorpay test connection check failed: {exc}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(res)

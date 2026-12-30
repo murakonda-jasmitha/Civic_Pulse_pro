@@ -8,6 +8,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.email_utils import send_complaint_notification_email
 from accounts.models import AdminAuditLog, CustomUser
 from accounts.permissions import IsAuthorityOrAdmin, IsCitizen, IsSuperAdmin
 from notifications.models import Notification
@@ -378,6 +379,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
             title=notif_title,
             message=notif_msg,
         )
+        send_complaint_notification_email(complaint.citizen, complaint, notif_title, notif_msg)
 
         return Response(
             ComplaintDetailSerializer(complaint, context={"request": request}).data
@@ -438,12 +440,24 @@ class ComplaintViewSet(viewsets.ModelViewSet):
             title=f"Complaint Assigned: {complaint.reference_id}",
             message=f"You have been assigned '{complaint.title}' ({complaint.effective_priority_level}).",
         )
+        send_complaint_notification_email(
+            authority,
+            complaint,
+            f"Complaint Assigned: {complaint.reference_id}",
+            f"You have been assigned '{complaint.title}' ({complaint.effective_priority_level}).",
+        )
         Notification.objects.create(
             recipient=complaint.citizen,
             complaint=complaint,
             notification_type=Notification.NotificationType.STATUS_UPDATE,
             title=f"Authority Assigned: {complaint.reference_id}",
             message=f"Your complaint '{complaint.title}' was assigned to {authority.full_name}.",
+        )
+        send_complaint_notification_email(
+            complaint.citizen,
+            complaint,
+            f"Authority Assigned: {complaint.reference_id}",
+            f"Your complaint '{complaint.title}' was assigned to {authority.full_name}.",
         )
         return Response(
             ComplaintDetailSerializer(complaint, context={"request": request}).data

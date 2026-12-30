@@ -51,6 +51,7 @@ class DepartmentAccountTransaction(models.Model):
         DONATION_CREDIT = "DONATION_CREDIT", "Donation Credit"
         DISTRIBUTION_DEBIT = "DISTRIBUTION_DEBIT", "Distribution Debit"
         MANUAL_CREDIT_DEBIT = "MANUAL_CREDIT_DEBIT", "Manual Worker Credit Debit"
+        DONATION_REFUND_DEBIT = "DONATION_REFUND_DEBIT", "Donation Refund Debit"
         COMPENSATING_ADJUSTMENT = "COMPENSATING_ADJUSTMENT", "Compensating Adjustment"
 
     account = models.ForeignKey(
@@ -183,6 +184,7 @@ class Donation(models.Model):
         PENDING_VERIFICATION = "PENDING_VERIFICATION", "Pending Verification"
         SUCCESS = "SUCCESS", "Success"
         FAILED = "FAILED", "Failed"
+        REFUNDED = "REFUNDED", "Refunded"
 
     class GatewayProvider(models.TextChoices):
         RAZORPAY = "RAZORPAY", "Razorpay"
@@ -365,6 +367,7 @@ class WithdrawalRequest(models.Model):
         SUCCESSFUL = "SUCCESSFUL", "Successful"
         FAILED = "FAILED", "Failed"
         REJECTED = "REJECTED", "Rejected"
+        REVERSED = "REVERSED", "Reversed"
 
     request_code = models.CharField(max_length=40, unique=True, db_index=True)
     worker = models.ForeignKey(

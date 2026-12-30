@@ -55,6 +55,7 @@ from finance.services.wallet_service import manual_credit_worker_wallet
 from finance.services.donation_service import (
     initiate_department_donation,
     mark_donation_failed,
+    refund_donation_from_webhook,
     verify_and_credit_donation,
 )
 from finance.services.gateway_service import (
@@ -641,9 +642,36 @@ class DonationViewSet(viewsets.ReadOnlyModelViewSet):
         try:
             payload = json.loads(raw_body.decode("utf-8"))
             event = payload.get("event", "")
-            entity = payload["payload"]["payment"]["entity"]
-            order_id = entity["order_id"]
-            payment_id = entity["id"]
+            p_block = payload.get("payload", {})
+            if event in ("payment.refunded", "refund.processed", "refund.created"):
+                refund_entity = (p_block.get("refund") or {}).get("entity") or {}
+                pay_entity = (p_block.get("payment") or {}).get("entity") or {}
+                order_id = pay_entity.get("order_id") or refund_entity.get("order_id") or ""
+                payment_id = refund_entity.get("payment_id") or pay_entity.get("id") or ""
+                refund_amt = refund_entity.get("amount") or pay_entity.get("amount_refunded")
+                if not payment_id and not order_id:
+                    raise ValueError("Missing payment_id or order_id in refund webhook.")
+                donation, outcome = refund_donation_from_webhook(
+                    order_id=order_id,
+                    payment_id=payment_id,
+                    refund_amount_paise=refund_amt,
+                    reason=event,
+                )
+                return Response(
+                    {
+                        "status": outcome.lower(),
+                        "transaction_id": donation.transaction_id,
+                        "donation_status": donation.status,
+                    }
+                )
+
+            entity = (p_block.get("payment") or {}).get("entity") or {}
+            order_id = entity.get("order_id") or ((p_block.get("order") or {}).get("entity") or {}).get("id")
+            payment_id = entity.get("id") or ""
+            if not order_id:
+                raise ValueError("Missing order_id")
+        except Donation.DoesNotExist:
+            return Response({"detail": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
         except Exception:
             return Response(
                 {"detail": "Malformed webhook payload."},
@@ -1030,7 +1058,9 @@ class WithdrawalRequestViewSet(viewsets.ModelViewSet):
 
         if event == "payout.processed":
             outcome = WithdrawalRequest.Status.SUCCESSFUL
-        elif event in ("payout.failed", "payout.reversed", "payout.rejected"):
+        elif event == "payout.reversed":
+            outcome = WithdrawalRequest.Status.REVERSED
+        elif event in ("payout.failed", "payout.rejected"):
             outcome = WithdrawalRequest.Status.FAILED
         else:
             return Response({"status": "ignored"})

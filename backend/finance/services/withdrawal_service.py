@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
+from accounts.email_utils import send_withdrawal_status_email
 from accounts.models import AdminAuditLog
 from finance.models import (
     WalletTransaction,
@@ -231,6 +232,80 @@ def finalize_withdrawal_outcome(
             title=f"Withdrawal Successful: {wdr.request_code}",
             message=f"₹{wdr.amount} transfer completed (Ref: {wdr.payout_reference_id}).",
         )
+        send_withdrawal_status_email(wdr)
+        return wdr
+
+    if outcome == WithdrawalRequest.Status.REVERSED:
+        if wdr.status == WithdrawalRequest.Status.REVERSED and wdr.refund_processed:
+            return wdr
+        was_settled = wdr.status == WithdrawalRequest.Status.SUCCESSFUL
+        if not wdr.refund_processed:
+            if was_settled:
+                wallet.total_withdrawn = max(
+                    Decimal("0.00"),
+                    (wallet.total_withdrawn - wdr.amount).quantize(Decimal("0.01")),
+                )
+                tx_type = WalletTransaction.TransactionType.COMPENSATING_CREDIT
+                tx_ref = f"WLT-REV-{wdr.request_code}"
+            else:
+                wallet.pending_withdrawal_balance = max(
+                    Decimal("0.00"),
+                    (wallet.pending_withdrawal_balance - wdr.amount).quantize(Decimal("0.01")),
+                )
+                tx_type = WalletTransaction.TransactionType.WITHDRAWAL_REFUND
+                tx_ref = f"WLT-RFD-{wdr.request_code}"
+
+            wallet.available_balance = (wallet.available_balance + wdr.amount).quantize(Decimal("0.01"))
+            wallet.save(
+                update_fields=[
+                    "pending_withdrawal_balance",
+                    "total_withdrawn",
+                    "available_balance",
+                    "updated_at",
+                ]
+            )
+            wdr.refund_processed = True
+            WalletTransaction.objects.create(
+                wallet=wallet,
+                transaction_type=tx_type,
+                amount=wdr.amount,
+                balance_after=wallet.available_balance,
+                reference_id=tx_ref,
+                withdrawal_request=wdr,
+                transaction_source="PAYOUT_REVERSAL",
+                reason=failure_reason or "Payout reversed by bank/gateway",
+                status="SUCCESS",
+                performed_by=actor,
+                description=f"Payout reversal credited back to wallet: {failure_reason or 'Gateway reversal'}",
+            )
+
+        wdr.status = WithdrawalRequest.Status.REVERSED
+        wdr.failure_reason = failure_reason or "Payout reversed by beneficiary bank."
+        if actor:
+            wdr.processed_by = actor
+        wdr.save(
+            update_fields=[
+                "status",
+                "failure_reason",
+                "refund_processed",
+                "processed_by",
+                "updated_at",
+            ]
+        )
+        Notification.objects.create(
+            recipient=wdr.worker.user,
+            notification_type=Notification.NotificationType.WITHDRAWAL_FAILED,
+            title=f"Withdrawal Reversed: {wdr.request_code}",
+            message=f"₹{wdr.amount} was returned to your available balance due to payout reversal.",
+        )
+        AdminAuditLog.objects.create(
+            actor=actor,
+            action="WITHDRAWAL_REVERSED",
+            target_type="WithdrawalRequest",
+            target_id=wdr.request_code,
+            details={"amount": str(wdr.amount), "was_settled": was_settled},
+        )
+        send_withdrawal_status_email(wdr)
         return wdr
 
     if outcome in (WithdrawalRequest.Status.FAILED, WithdrawalRequest.Status.REJECTED):
@@ -292,6 +367,7 @@ def finalize_withdrawal_outcome(
                 target_id=wdr.request_code,
                 details={"amount": str(wdr.amount), "reason": wdr.failure_reason},
             )
+        send_withdrawal_status_email(wdr)
         return wdr
 
-    raise ValueError("Outcome must be SUCCESSFUL, FAILED, or REJECTED.")
+    raise ValueError("Outcome must be SUCCESSFUL, FAILED, REJECTED, or REVERSED.")

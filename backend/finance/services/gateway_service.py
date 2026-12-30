@@ -7,11 +7,53 @@ from decimal import Decimal
 from django.conf import settings
 
 
+def _validate_razorpay_mode_guard() -> str:
+    """
+    Ensure Razorpay test mode vs live mode separation and fail clearly on partial/unapproved config.
+    Returns active mode: 'SANDBOX', 'TEST', or 'LIVE'.
+    """
+    key_id = getattr(settings, "RAZORPAY_KEY_ID", "")
+    key_secret = getattr(settings, "RAZORPAY_KEY_SECRET", "")
+    mode = getattr(settings, "PAYMENT_MODE", "SANDBOX").upper()
+    allow_live = bool(getattr(settings, "ALLOW_LIVE_PAYMENTS", False))
+
+    if bool(key_id) != bool(key_secret):
+        raise ValueError(
+            "Incomplete Razorpay credentials: both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required."
+        )
+    if key_id.startswith("rzp_live_") and (mode != "LIVE" or not allow_live):
+        raise ValueError(
+            "Live Razorpay key detected while live mode is disabled. "
+            "Set PAYMENT_MODE=LIVE and ALLOW_LIVE_PAYMENTS=True after explicit approval."
+        )
+    if mode == "LIVE":
+        if not key_id.startswith("rzp_live_") or not key_secret or not getattr(settings, "RAZORPAY_WEBHOOK_SECRET", ""):
+            raise ValueError(
+                "PAYMENT_MODE=LIVE requires live Razorpay credentials and RAZORPAY_WEBHOOK_SECRET."
+            )
+        return "LIVE"
+    if mode == "TEST" and not (key_id and key_secret):
+        raise ValueError(
+            "PAYMENT_MODE=TEST requires RAZORPAY_KEY_ID (rzp_test_*) and RAZORPAY_KEY_SECRET."
+        )
+    if key_id and key_secret:
+        return "LIVE" if key_id.startswith("rzp_live_") else "TEST"
+    return "SANDBOX"
+
+
 def is_razorpay_configured() -> bool:
-    return bool(
-        getattr(settings, "RAZORPAY_KEY_ID", "")
-        and getattr(settings, "RAZORPAY_KEY_SECRET", "")
-    )
+    mode = _validate_razorpay_mode_guard()
+    return mode in ("TEST", "LIVE")
+
+
+def get_payment_mode_status() -> dict:
+    mode = _validate_razorpay_mode_guard()
+    return {
+        "payment_mode": mode,
+        "razorpay_active": mode in ("TEST", "LIVE"),
+        "razorpayx_active": bool(mode in ("TEST", "LIVE") and getattr(settings, "RAZORPAYX_ACCOUNT_NUMBER", "")),
+        "webhook_secret_configured": bool(getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "")),
+    }
 
 
 def create_donation_gateway_order(
@@ -81,12 +123,14 @@ def verify_payment_signature(
 
 
 def compute_webhook_signature(raw_body: bytes, provider: str = "SANDBOX_HMAC") -> str:
-    secret = (
-        getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "")
-        or getattr(settings, "RAZORPAY_KEY_SECRET", "")
-        if provider == "RAZORPAY"
-        else settings.SANDBOX_GATEWAY_SECRET
-    )
+    if provider == "RAZORPAY":
+        secret = getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "")
+        if not secret:
+            raise ValueError(
+                "RAZORPAY_WEBHOOK_SECRET is missing; cannot compute or verify Razorpay webhook signature."
+            )
+    else:
+        secret = settings.SANDBOX_GATEWAY_SECRET
     return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
 
 
@@ -98,7 +142,10 @@ def verify_webhook_signature(
 ) -> bool:
     if not signature_header:
         return False
-    expected = compute_webhook_signature(raw_body, provider=provider)
+    try:
+        expected = compute_webhook_signature(raw_body, provider=provider)
+    except ValueError:
+        return False
     return hmac.compare_digest(expected, signature_header.strip())
 
 

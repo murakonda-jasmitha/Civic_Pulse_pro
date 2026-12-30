@@ -26,6 +26,7 @@ import { AdminDistributionsPage } from "./pages/AdminDistributionsPage";
 import { AdminWithdrawalsPage } from "./pages/AdminWithdrawalsPage";
 import { AdminWalletCreditsPage } from "./pages/AdminWalletCreditsPage";
 import { AdminDonationsPage } from "./pages/AdminDonationsPage";
+import { AdminSystemConfigPage } from "./pages/AdminSystemConfigPage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { DonatePage } from "./pages/DonatePage";
@@ -186,6 +187,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={["ADMIN"]}>
                 <AdminDonationsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/system-settings"
+            element={
+              <ProtectedRoute allowedRoles={["ADMIN"]}>
+                <AdminSystemConfigPage />
               </ProtectedRoute>
             }
           />

@@ -143,5 +143,7 @@ export const FINANCE_STATUS_META = {
   EXECUTED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   FAILED: "bg-red-50 text-red-700 border-red-200",
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  REFUNDED: "bg-purple-50 text-purple-700 border-purple-200",
+  REVERSED: "bg-orange-50 text-orange-700 border-orange-200",
   CANCELLED: "bg-slate-100 text-slate-500 border-slate-200",
 };

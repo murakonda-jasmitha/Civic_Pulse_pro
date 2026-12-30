@@ -47,10 +47,13 @@ class Command(BaseCommand):
                     transaction_type__in=[
                         DepartmentAccountTransaction.TransactionType.DISTRIBUTION_DEBIT,
                         DepartmentAccountTransaction.TransactionType.MANUAL_CREDIT_DEBIT,
+                        DepartmentAccountTransaction.TransactionType.DONATION_REFUND_DEBIT,
                     ]
                 ).aggregate(total=Sum("amount"))["total"]
                 or Decimal("0.00")
             )
+            if acc.available_balance < Decimal("0.00"):
+                issues.append(f"DepartmentAccount {acc.department.code} has negative available_balance={acc.available_balance}.")
             expected_available = (credits - debits).quantize(Decimal("0.01"))
             if acc.available_balance != expected_available:
                 issues.append(
@@ -61,7 +64,6 @@ class Command(BaseCommand):
             verified_donations = (
                 Donation.objects.filter(
                     department=acc.department,
-                    status=Donation.Status.SUCCESS,
                     credited_to_department=True,
                 ).aggregate(total=Sum("amount"))["total"]
                 or Decimal("0.00")
@@ -110,7 +112,22 @@ class Command(BaseCommand):
                     f"does not match successful withdrawals={successful_wdr}."
                 )
 
-        # 5. Check orphaned distribution batches or duplicate batch allocations
+        # 5. Detect duplicate non-null gateway payment IDs, negative wallet balances, and inconsistent withdrawals
+        dup_payments = (
+            Donation.objects.exclude(gateway_payment_id__isnull=True)
+            .exclude(gateway_payment_id="")
+            .values("gateway_payment_id")
+            .annotate(c=Count("id"))
+            .filter(c__gt=1)
+        )
+        for dp in dup_payments:
+            issues.append(f"Duplicate gateway_payment_id detected: {dp['gateway_payment_id']} ({dp['c']} rows).")
+
+        for wallet in WorkerWallet.objects.select_related("worker").all():
+            if wallet.available_balance < Decimal("0.00") or wallet.pending_withdrawal_balance < Decimal("0.00"):
+                issues.append(f"WorkerWallet {wallet.worker.worker_code} has negative balance.")
+
+        # 6. Check orphaned distribution batches or duplicate batch allocations
         for batch in DistributionBatch.objects.filter(status=DistributionBatch.Status.EXECUTED):
             detail_sum = (
                 batch.details.filter(status=DistributionDetail.Status.CREDITED).aggregate(
