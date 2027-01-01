@@ -1,17 +1,28 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { SESSION_EXPIRED_EVENT } from "../services/api";
 import { authApi } from "../services/civicService";
+import { useToast } from "./ToastContext";
 
 const AuthContext = createContext(null);
 
+function readStoredUser() {
+  try {
+    const saved = localStorage.getItem("civicpulse_user");
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearAuthStorage() {
+  localStorage.removeItem("civicpulse_access");
+  localStorage.removeItem("civicpulse_refresh");
+  localStorage.removeItem("civicpulse_user");
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem("civicpulse_user");
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const toast = useToast();
+  const [user, setUser] = useState(readStoredUser);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem("civicpulse_access")));
 
   const refreshProfile = useCallback(async () => {
@@ -27,9 +38,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem("civicpulse_user", JSON.stringify(profile));
       return profile;
     } catch {
-      localStorage.removeItem("civicpulse_access");
-      localStorage.removeItem("civicpulse_refresh");
-      localStorage.removeItem("civicpulse_user");
+      clearAuthStorage();
       setUser(null);
       return null;
     } finally {
@@ -40,6 +49,32 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     refreshProfile();
   }, [refreshProfile]);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null);
+      setLoading(false);
+      toast.warning("Your session expired. Sign in again to continue.", "Session ended");
+    };
+
+    const handleStorageSync = (event) => {
+      if (event.key === "civicpulse_access" || event.key === "civicpulse_user") {
+        const token = localStorage.getItem("civicpulse_access");
+        if (!token) {
+          setUser(null);
+        } else {
+          setUser(readStoredUser());
+        }
+      }
+    };
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    window.addEventListener("storage", handleStorageSync);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+      window.removeEventListener("storage", handleStorageSync);
+    };
+  }, [toast]);
 
   const login = async (credentials) => {
     const data = await authApi.login(credentials);
@@ -59,17 +94,15 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const logout = () => {
-    localStorage.removeItem("civicpulse_access");
-    localStorage.removeItem("civicpulse_refresh");
-    localStorage.removeItem("civicpulse_user");
+  const logout = useCallback(() => {
+    clearAuthStorage();
     setUser(null);
-  };
+  }, []);
 
-  const updateUserState = (updated) => {
+  const updateUserState = useCallback((updated) => {
     setUser(updated);
     localStorage.setItem("civicpulse_user", JSON.stringify(updated));
-  };
+  }, []);
 
   return (
     <AuthContext.Provider

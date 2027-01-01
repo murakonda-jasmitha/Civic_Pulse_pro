@@ -5,17 +5,17 @@ export function PriorityBadge({ level, score, overridden = false }) {
   const meta = PRIORITY_META[level] || PRIORITY_META.MEDIUM;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.bg} ${meta.text} ${meta.border}`}
+      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 caption-3 ${meta.bg} ${meta.text} ${meta.border}`}
     >
       <span
-        className="h-1.5 w-1.5 rounded-full"
+        className="h-2 w-2 rounded-full shrink-0"
         style={{ backgroundColor: meta.dot }}
       />
-      {meta.label}
+      <span>{meta.label}</span>
       {typeof score === "number" && (
         <span className="font-mono opacity-80">({score.toFixed(0)})</span>
       )}
-      {overridden && <span className="text-[10px] uppercase opacity-75">· Override</span>}
+      {overridden && <span className="caption-4 uppercase opacity-80">Override</span>}
     </span>
   );
 }
@@ -29,7 +29,7 @@ export function StatusBadge({ status }) {
   };
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-medium ${meta.bg} ${meta.text} ${meta.border}`}
+      className={`inline-flex items-center rounded-lg border px-2 py-1 caption-4 ${meta.bg} ${meta.text} ${meta.border}`}
     >
       {meta.label}
     </span>
@@ -39,7 +39,7 @@ export function StatusBadge({ status }) {
 export function OverdueBadge({ isOverdue }) {
   if (!isOverdue) return null;
   return (
-    <span className="inline-flex items-center rounded-md border border-red-300 bg-red-600 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
+    <span className="inline-flex items-center rounded-lg border border-red-300 bg-red-600 px-2 py-1 caption-3 uppercase tracking-wide text-white">
       SLA Overdue
     </span>
   );

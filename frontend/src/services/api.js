@@ -9,6 +9,19 @@ const api = axios.create({
   },
 });
 
+export const SESSION_EXPIRED_EVENT = "civicpulse:session-expired";
+
+function clearSessionStorage() {
+  localStorage.removeItem("civicpulse_access");
+  localStorage.removeItem("civicpulse_refresh");
+  localStorage.removeItem("civicpulse_user");
+}
+
+function notifySessionExpired() {
+  clearSessionStorage();
+  window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("civicpulse_access");
   if (token) {
@@ -40,6 +53,9 @@ api.interceptors.response.use(
     ) {
       const refreshToken = localStorage.getItem("civicpulse_refresh");
       if (!refreshToken) {
+        if (localStorage.getItem("civicpulse_access") || localStorage.getItem("civicpulse_user")) {
+          notifySessionExpired();
+        }
         return Promise.reject(error);
       }
 
@@ -69,9 +85,7 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        localStorage.removeItem("civicpulse_access");
-        localStorage.removeItem("civicpulse_refresh");
-        localStorage.removeItem("civicpulse_user");
+        notifySessionExpired();
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

@@ -1,16 +1,149 @@
+@import "geist/css/sans.css";
+@import "geist/css/mono.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
+    font-style: normal;
+  }
+
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #f8fafc;
+    font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
+    background-color: #f6f8fb;
     color: #0f172a;
+    font-style: normal;
+  }
+}
+
+@layer components {
+  /* Named Typography System (B1) */
+  .heading-1 {
+    @apply text-6xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  .heading-2 {
+    @apply text-5xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  .heading-3 {
+    @apply text-4xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  .heading-4 {
+    @apply text-3xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  .heading-5 {
+    @apply text-2xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+  .heading-6 {
+    @apply text-xl font-semibold tracking-tight;
+    text-wrap: balance;
+  }
+
+  .title-1 {
+    @apply text-xl font-medium;
+    text-wrap: balance;
+  }
+  .title-2 {
+    @apply text-lg font-medium;
+    text-wrap: balance;
+  }
+  .title-3 {
+    @apply text-base font-medium;
+    text-wrap: balance;
+  }
+  .title-4 {
+    @apply text-sm font-medium;
+    text-wrap: balance;
+  }
+  .title-5 {
+    @apply text-xs font-medium;
+    text-wrap: balance;
+  }
+
+  .body-1 {
+    @apply text-base font-semibold;
+    text-wrap: pretty;
+  }
+  .body-2 {
+    @apply text-base font-medium;
+    text-wrap: pretty;
+  }
+  .body-3 {
+    @apply text-base font-normal;
+    text-wrap: pretty;
+  }
+  .body-4 {
+    @apply text-sm font-semibold;
+    text-wrap: pretty;
+  }
+  .body-5 {
+    @apply text-sm font-medium;
+    text-wrap: pretty;
+  }
+  .body-6 {
+    @apply text-sm font-normal;
+    text-wrap: pretty;
+  }
+
+  .button-lg {
+    @apply text-lg font-semibold;
+  }
+  .button-md {
+    @apply text-base font-semibold;
+  }
+  .button-sm {
+    @apply text-sm font-semibold;
+  }
+  .button-xsm {
+    @apply text-xs font-semibold;
+  }
+
+  .caption-1 {
+    @apply text-sm font-medium;
+  }
+  .caption-2 {
+    @apply text-sm font-normal;
+  }
+  .caption-3 {
+    @apply text-xs font-semibold;
+  }
+  .caption-4 {
+    @apply text-xs font-medium;
+  }
+  .caption-5 {
+    @apply text-xs font-normal;
+  }
+
+  /* Focus ring standard (B9) */
+  .civic-focus {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-civic-blue focus-visible:ring-offset-2 focus-visible:ring-offset-white;
+  }
+
+  /* Skeleton shimmer using opacity pulse only */
+  .civic-skeleton {
+    @apply animate-pulse rounded-lg bg-slate-200/80;
   }
 }
 
 .leaflet-container {
   font-family: inherit;
   z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 200ms !important;
+    transition-property: opacity !important;
+  }
 }
