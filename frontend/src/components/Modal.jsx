@@ -1,8 +1,18 @@
-import React from "react";
-import { X } from "lucide-react";
+import React, { useEffect } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { X } from "@phosphor-icons/react";
+import { modalContentVariants, modalOverlayVariants } from "../utils/motion";
 
 export function Modal({ open, title, onClose, children, maxWidth = "max-w-lg" }) {
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div
@@ -12,7 +22,6 @@ export function Modal({ open, title, onClose, children, maxWidth = "max-w-lg" })
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
           <button
             type="button"
-            aria-label="Close modal"
             onClick={onClose}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >

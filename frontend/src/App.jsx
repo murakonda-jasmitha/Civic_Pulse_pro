@@ -1,6 +1,9 @@
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppLayoutShell } from "./components/AppLayout";
 import { AuthProvider } from "./context/AuthContext";
+import { NotificationProvider } from "./context/NotificationContext";
+import { ToastProvider } from "./context/ToastContext";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -15,6 +18,7 @@ import { ProfilePage } from "./pages/ProfilePage";
 import { AuthorityDashboardPage } from "./pages/AuthorityDashboardPage";
 import { AuthorityComplaintsPage } from "./pages/AuthorityComplaintsPage";
 import { AdminDashboardPage } from "./pages/AdminDashboardPage";
+import { AdminComplaintsPage } from "./pages/AdminComplaintsPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { AdminDepartmentsPage } from "./pages/AdminDepartmentsPage";
 import { AdminCategoriesPage } from "./pages/AdminCategoriesPage";
@@ -49,89 +53,34 @@ export default function App() {
           {/* Public */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/admin/login" element={<AdminLoginPage />} />
-          <Route path="/worker/login" element={<WorkerLoginPage />} />
-          <Route path="/forgot-password" element={<ResetPasswordPage />} />
-          <Route path="/worker/setup-password" element={<ResetPasswordPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
-          {/* Shared Authenticated */}
-          <Route
-            path="/map"
-            element={
-              <ProtectedRoute>
-                <NearbyMapPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/complaints/:id"
-            element={
-              <ProtectedRoute>
-                <ComplaintDetailPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/notifications"
-            element={
-              <ProtectedRoute>
-                <NotificationsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <ProfilePage />
-              </ProtectedRoute>
-            }
-          />
+              {/* Persistent Authenticated Shell */}
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <AppLayoutShell />
+                  </ProtectedRoute>
+                }
+              >
+                {/* Shared Authenticated */}
+                <Route path="/map" element={<NearbyMapPage />} />
+                <Route path="/complaints/:id" element={<ComplaintDetailPage />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
 
-          {/* Citizen */}
-          <Route
-            path="/citizen/dashboard"
-            element={
-              <ProtectedRoute allowedRoles={["CITIZEN"]}>
-                <CitizenDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/citizen/report"
-            element={
-              <ProtectedRoute allowedRoles={["CITIZEN"]}>
-                <ReportIssuePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/citizen/complaints"
-            element={
-              <ProtectedRoute allowedRoles={["CITIZEN"]}>
-                <MyComplaintsPage />
-              </ProtectedRoute>
-            }
-          />
+                {/* Citizen */}
+                <Route element={<ProtectedRoute allowedRoles={["CITIZEN"]} />}>
+                  <Route path="/citizen/dashboard" element={<CitizenDashboardPage />} />
+                  <Route path="/citizen/report" element={<ReportIssuePage />} />
+                  <Route path="/citizen/complaints" element={<MyComplaintsPage />} />
+                </Route>
 
-          {/* Municipal Authority */}
-          <Route
-            path="/authority/dashboard"
-            element={
-              <ProtectedRoute allowedRoles={["AUTHORITY", "ADMIN"]}>
-                <AuthorityDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/authority/complaints"
-            element={
-              <ProtectedRoute allowedRoles={["AUTHORITY", "ADMIN"]}>
-                <AuthorityComplaintsPage />
-              </ProtectedRoute>
-            }
-          />
+                {/* Municipal Authority */}
+                <Route element={<ProtectedRoute allowedRoles={["AUTHORITY", "ADMIN"]} />}>
+                  <Route path="/authority/dashboard" element={<AuthorityDashboardPage />} />
+                  <Route path="/authority/complaints" element={<AuthorityComplaintsPage />} />
+                </Route>
 
           {/* Super Administrator */}
           <Route
@@ -139,146 +88,6 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={["ADMIN"]}>
                 <AdminDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/finance"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminFinanceDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/workers"
-            element={
-              <ProtectedRoute allowedRoles={["AUTHORITY", "ADMIN"]}>
-                <AdminWorkersPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/distributions"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminDistributionsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/withdrawals"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminWithdrawalsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/wallet-credits"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminWalletCreditsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/donations"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminDonationsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/system-settings"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <AdminSystemConfigPage />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Department Donation Portal */}
-          <Route
-            path="/donate"
-            element={
-              <ProtectedRoute>
-                <DonatePage />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Worker Portal */}
-          <Route
-            path="/worker/dashboard"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerDashboardPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/profile"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerProfilePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/department"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerDepartmentPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/wallet"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerWalletPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/transactions"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerTransactionsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/withdraw"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerWithdrawPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/withdrawal-history"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerWithdrawalHistoryPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/notifications"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerNotificationsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/worker/change-password"
-            element={
-              <ProtectedRoute allowedRoles={["WORKER"]}>
-                <WorkerChangePasswordPage />
               </ProtectedRoute>
             }
           />
@@ -331,9 +140,11 @@ export default function App() {
             }
           />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </NotificationProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
