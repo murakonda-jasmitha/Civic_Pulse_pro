@@ -36,13 +36,13 @@ function createPickerIcon() {
   });
 }
 
-function RecenterMap({ center }) {
+function RecenterMap({ center, zoom }) {
   const map = useMap();
   useEffect(() => {
     if (center && center[0] && center[1]) {
-      map.setView(center, map.getZoom());
+      map.setView(center, zoom || map.getZoom());
     }
-  }, [center, map]);
+  }, [center, zoom, map]);
   return null;
 }
 
@@ -67,6 +67,7 @@ export function CivicMap({
   height = "420px",
   selectable = false,
   selectedPosition = null,
+  selectedComplaintId = null,
   onSelectLocation = null,
   detailLinkPrefix = "/complaints",
 }) {
@@ -77,7 +78,7 @@ export function CivicMap({
 
   return (
     <div
-      className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+      className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100"
       style={{ height }}
     >
       <MapContainer
@@ -90,14 +91,14 @@ export function CivicMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <RecenterMap center={activeCenter} />
+        <RecenterMap center={activeCenter} zoom={zoom} />
         {selectable && <MapClickHandler onSelectLocation={onSelectLocation} />}
 
         {selectedPosition && (
           <Marker position={selectedPosition} icon={createPickerIcon()}>
             <Popup>
-              <div className="text-xs">
-                <p className="font-semibold text-civic-navy">Selected Location</p>
+              <div className="caption-4">
+                <p className="font-semibold text-civic-navy">Selected location</p>
                 <p className="font-mono text-slate-600">
                   {selectedPosition[0].toFixed(6)}, {selectedPosition[1].toFixed(6)}
                 </p>
@@ -112,21 +113,22 @@ export function CivicMap({
           if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
           const level = c.effective_priority_level || c.priority_level;
           const statusLabel = (STATUS_META[c.status] || {}).label || c.status;
+          const isSelected = selectedComplaintId === c.id;
 
           return (
             <Marker
               key={c.id}
               position={[lat, lng]}
-              icon={createPriorityIcon(level)}
+              icon={createPriorityIcon(level, isSelected)}
             >
               <Popup>
-                <div className="min-w-[210px] space-y-1.5 text-xs">
+                <div className="min-w-[210px] space-y-2 caption-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-semibold text-civic-navy">
                       {c.reference_id}
                     </span>
                     <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+                      className="rounded px-2 py-0.5 caption-4 text-white"
                       style={{
                         backgroundColor: (PRIORITY_META[level] || PRIORITY_META.MEDIUM).dot,
                       }}
@@ -134,21 +136,21 @@ export function CivicMap({
                       {level}
                     </span>
                   </div>
-                  <p className="font-semibold text-slate-900">{c.title}</p>
-                  <p className="text-slate-600">
-                    {c.category_name} · {statusLabel}
+                  <p className="body-4 text-slate-900">{c.title}</p>
+                  <p className="caption-5 text-slate-600">
+                    {c.category_name} | {statusLabel}
                   </p>
-                  <p className="text-slate-500">{c.address}</p>
+                  <p className="caption-5 text-slate-500">{c.address}</p>
                   {typeof c.distance_meters === "number" && (
-                    <p className="font-medium text-civic-blue">
+                    <p className="caption-4 text-civic-blue">
                       {c.distance_meters} m away
                     </p>
                   )}
                   <Link
                     to={`${detailLinkPrefix}/${c.id}`}
-                    className="inline-block pt-1 font-semibold text-civic-blue hover:underline"
+                    className="inline-block pt-1 button-xsm text-civic-blue hover:underline"
                   >
-                    View Issue Details →
+                    View issue details
                   </Link>
                 </div>
               </Popup>

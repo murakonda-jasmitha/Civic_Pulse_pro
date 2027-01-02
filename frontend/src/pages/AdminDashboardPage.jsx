@@ -1,25 +1,36 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
   ClipboardList,
-  HandCoins,
   ShieldAlert,
   Users,
-} from "lucide-react";
+  Warning,
+} from "@phosphor-icons/react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { AppLayout } from "../components/AppLayout";
 import { ErrorBanner, LoadingSpinner } from "../components/LoadingState";
-import { Modal } from "../components/Modal";
 import { StatCard } from "../components/StatCard";
 import { getApiErrorMessage } from "../services/api";
-import { analyticsApi, financeApi } from "../services/civicService";
-import { formatINR } from "../utils/formatters";
+import { analyticsApi } from "../services/civicService";
 
 export function AdminDashboardPage() {
   const [data, setData] = useState(null);
-  const [finData, setFinData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -27,242 +38,323 @@ export function AdminDashboardPage() {
   const [distReport, setDistReport] = useState(null);
   const [distBusy, setDistBusy] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [res, fRes] = await Promise.all([
-        analyticsApi.adminDashboard(),
-        financeApi.adminDashboard(),
-      ]);
+      const res = await analyticsApi.adminDashboard();
       setData(res);
-      setFinData(fRes);
     } catch (err) {
       setError(getApiErrorMessage(err, "Failed to load admin dashboard."));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     load();
   }, []);
 
-  const handleConfirmDistribute = async () => {
-    if (!distConfirmDept) return;
-    setDistBusy(true);
-    setError("");
-    try {
-      const batch = await financeApi.distributeDepartmentFunds({
-        department_id: distConfirmDept.department_id,
-        confirmed: true,
-        idempotency_key: `dist_${distConfirmDept.department_id}_${Date.now()}`,
-      });
-      setDistConfirmDept(null);
-      setDistReport(batch);
-      load();
-    } catch (err) {
-      setDistConfirmDept(null);
-      setError(getApiErrorMessage(err, "Fund distribution failed."));
-    } finally {
-      setDistBusy(false);
-    }
-  };
-
   const summary = data?.summary || {};
   const users = data?.users_summary || {};
-  const readyDepts = (finData?.ready_for_distribution_departments || []).filter(
-    (d) => d.ready_for_distribution
-  );
 
   return (
     <AppLayout
       title="City Super Administrator Dashboard"
-      subtitle="City-wide civic governance, authority performance, and department fund distribution control"
+      subtitle="City-wide civic governance, authority performance, and SLA accountability"
     >
-      <ErrorBanner message={error} onRetry={load} />
+      {error && (
+        <div className="mb-6">
+          <ErrorBanner message={error} onRetry={load} />
+        </div>
+      )}
 
       {loading ? (
-        <LoadingSpinner />
+        <div className="space-y-6">
+          <StatCardSkeleton count={6} />
+          <TableSkeleton rows={5} columns={5} />
+        </div>
       ) : (
         <div className="space-y-6">
-          {/* Threshold Reached — Prominent Distribute Funds Section */}
-          {readyDepts.length > 0 && (
-            <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-5 shadow-sm">
-              <div className="flex items-center gap-2 text-emerald-900">
-                <HandCoins className="h-5 w-5 text-emerald-700" />
-                <h2 className="text-base font-bold">
-                  Departments Ready for Fund Distribution ({readyDepts.length})
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-emerald-800">
-                The following departments have reached their configured distribution threshold. Review allocations and confirm to credit worker wallets.
-              </p>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              title="Total City Complaints"
+              value={summary.total_complaints ?? 0}
+              subtitle={`${summary.open_complaints ?? 0} open | ${summary.closed_complaints ?? 0} closed`}
+              icon={ClipboardText}
+              tone="navy"
+              delay={0}
+            />
+            <AdminStatTile
+              title="Citizens and authorities"
+              value={`${users.citizens ?? 0} / ${users.authorities ?? 0}`}
+              subtitle={`${users.total_users ?? 0} total accounts | ${users.departments ?? 0} departments`}
+              icon={Users}
+              tone="blue"
+              delay={0.05}
+            />
+            <AdminStatTile
+              title="Open vs resolved"
+              value={`${summary.open_complaints ?? 0} / ${summary.resolved_complaints ?? 0}`}
+              subtitle={`${summary.resolution_rate_percent ?? 0}% rate | Avg ${summary.average_resolution_hours ?? 0}h`}
+              icon={CheckCircle}
+              tone="green"
+              delay={0.1}
+            />
+            <AdminStatTile
+              title="Critical complaints"
+              value={summary.critical_complaints ?? 0}
+              subtitle="Highest impact triage tier (24h SLA)"
+              icon={ShieldWarning}
+              tone="red"
+              delay={0.15}
+            />
+            <AdminStatTile
+              title="SLA violations"
+              value={summary.overdue_complaints ?? 0}
+              subtitle={`${summary.disputed_complaints ?? 0} disputed resolution(s)`}
+              icon={Warning}
+              tone="orange"
+              delay={0.2}
+            />
+            <AdminStatTile
+              title="Active categories"
+              value={users.categories ?? 0}
+              subtitle={`${summary.pending_confirmation ?? 0} awaiting citizen sign off`}
+              icon={Folders}
+              tone="blue"
+              delay={0.25}
+            />
+          </div>
 
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {readyDepts.map((d) => (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Link
+              to="/admin/analytics"
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
+            >
+              <p className="text-sm font-semibold text-civic-navy">City Hotspot Analytics →</p>
+              <p className="mt-1 text-xs text-slate-500">Charts by ward, category, department, and month</p>
+            </Link>
+            <Link
+              to="/admin/users"
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
+            >
+              <p className="text-sm font-semibold text-civic-navy">Manage Accounts →</p>
+              <p className="mt-1 text-xs text-slate-500">Create authorities and assign departments</p>
+            </Link>
+            <Link
+              to="/admin/sla"
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
+            >
+              <p className="text-sm font-semibold text-civic-navy">SLA &amp; Duplicate Radius →</p>
+              <p className="mt-1 text-xs text-slate-500">Configure escalation windows and 100m radius</p>
+            </Link>
+            <Link
+              to="/admin/complaints"
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
+            >
+              <p className="text-sm font-semibold text-civic-navy">Override &amp; Disputed Issues →</p>
+              <p className="mt-1 text-xs text-slate-500">Review priority overrides and reopened disputes</p>
+            </Link>
+          </div>
+
+          {/* Status Distribution & Department Performance */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card padding="lg">
+              <CardHeader
+                title="Status distribution"
+                subtitle="Current lifecycle stage breakdown across recent city records"
+              />
+              <div className="mt-4 h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={statusDistribution}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar dataKey="count" name="Complaints" radius={[6, 6, 0, 0]}>
+                      {statusDistribution.map((entry) => (
+                        <Cell key={entry.status} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            <Card padding="lg">
+              <CardHeader
+                title="Department performance"
+                subtitle="Open, resolved, and overdue counts per municipal unit"
+              />
+              {departments.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState
+                    title="No departments configured"
+                    description="Create departments to monitor unit performance."
+                  />
+                </div>
+              ) : (
+                <div className="mt-4 h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={departments}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis dataKey="code" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip content={<ChartTooltip />} />
+                      <Legend />
+                      <Bar dataKey="open" name="Open" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
+                      <Bar
+                        dataKey="resolved"
+                        name="Resolved"
+                        fill="#16A34A"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="overdue"
+                        name="Overdue"
+                        fill="#DC2626"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Card>
+          </div>
+
+          {/* Authority Performance & Recent Admin Activity */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            <Card padding="lg" className="lg:col-span-7">
+              <CardHeader
+                title="Municipal authority performance"
+                subtitle="Officer workload, turnaround, and overdue count"
+                action={
+                  summary.disputed_complaints > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 caption-3 text-rose-700">
+                      <ShieldWarning className="h-3.5 w-3.5" weight="fill" />
+                      <span>{summary.disputed_complaints} disputed</span>
+                    </span>
+                  )
+                }
+              />
+
+              {/* Desktop Table */}
+              <div className="mt-4 hidden overflow-hidden rounded-xl border border-slate-200 md:block">
+                <table className="w-full text-left">
+                  <thead className="bg-civic-subtle caption-3 uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Officer</th>
+                      <th className="px-4 py-3">Department</th>
+                      <th className="px-4 py-3">Assigned</th>
+                      <th className="px-4 py-3">Resolved</th>
+                      <th className="px-4 py-3">Overdue</th>
+                      <th className="px-4 py-3">Avg time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {(data?.authority_performance || []).map((a) => (
+                      <tr key={a.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 body-4 text-slate-900">{a.name}</td>
+                        <td className="px-4 py-3 caption-4 text-slate-600">
+                          {a.department}
+                        </td>
+                        <td className="px-4 py-3 font-mono caption-4">
+                          {a.assigned_count}
+                        </td>
+                        <td className="px-4 py-3 font-mono caption-4 text-emerald-700">
+                          {a.resolved_count}
+                        </td>
+                        <td className="px-4 py-3 font-mono caption-4 text-red-700">
+                          {a.overdue_count}
+                        </td>
+                        <td className="px-4 py-3 font-mono caption-4 text-slate-600">
+                          {a.avg_resolution_hours}h
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="mt-4 space-y-2 md:hidden">
+                {(data?.authority_performance || []).map((a) => (
                   <div
-                    key={d.department_id}
-                    className="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm"
+                    key={a.id}
+                    className="rounded-xl border border-slate-200 bg-civic-subtle p-3"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <p className="title-4 text-slate-900">{a.name}</p>
+                    <p className="caption-5 text-slate-500">{a.department}</p>
+                    <div className="mt-2 grid grid-cols-4 gap-2 rounded-lg border border-slate-200 bg-white p-2 text-center caption-5">
                       <div>
-                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
-                          Ready for Distribution
-                        </span>
-                        <h3 className="mt-1.5 text-base font-bold text-slate-900">
-                          {d.department_name} ({d.department_code})
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDistConfirmDept(d)}
-                        className="rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
-                      >
-                        Distribute Funds
-                      </button>
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
-                      <div>
-                        <span className="text-slate-500">Available Balance:</span>{" "}
+                        <span className="block text-slate-500">Assigned</span>
                         <strong className="font-mono text-slate-900">
-                          {formatINR(d.available_balance)}
+                          {a.assigned_count}
                         </strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">Threshold:</span>{" "}
-                        <strong className="font-mono text-slate-900">
-                          {formatINR(d.distribution_threshold)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Eligible Workers:</span>{" "}
-                        <strong className="font-mono text-civic-navy">
-                          {d.eligible_workers_count}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Per Worker:</span>{" "}
+                        <span className="block text-slate-500">Resolved</span>
                         <strong className="font-mono text-emerald-700">
-                          {formatINR(d.per_worker_amount)}
+                          {a.resolved_count}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="block text-slate-500">Overdue</span>
+                        <strong className="font-mono text-red-700">
+                          {a.overdue_count}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="block text-slate-500">Avg</span>
+                        <strong className="font-mono text-slate-700">
+                          {a.avg_resolution_hours}h
                         </strong>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            </Card>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              title="Total City Complaints"
-              value={summary.total_complaints ?? 0}
-              subtitle={`${summary.open_complaints ?? 0} active · ${summary.closed_complaints ?? 0} closed`}
-              icon={ClipboardList}
-              tone="navy"
-            />
-            <StatCard
-              title="Critical & Overdue"
-              value={`${summary.critical_complaints ?? 0} / ${summary.overdue_complaints ?? 0}`}
-              subtitle={`${summary.disputed_complaints ?? 0} disputed resolution(s)`}
-              icon={AlertTriangle}
-              tone="red"
-            />
-            <StatCard
-              title="Resolution Rate"
-              value={`${summary.resolution_rate_percent ?? 0}%`}
-              subtitle={`Avg ${summary.average_resolution_hours ?? 0}h turnaround`}
-              icon={CheckCircle2}
-              tone="green"
-            />
-            <StatCard
-              title="Registered Stakeholders"
-              value={users.total_users ?? 0}
-              subtitle={`${users.citizens ?? 0} citizens · ${users.authorities ?? 0} officers · ${users.departments ?? 0} depts`}
-              icon={Users}
-              tone="blue"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Link
-              to="/admin/workers"
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
-            >
-              <p className="text-sm font-semibold text-civic-navy">Department Workers →</p>
-              <p className="mt-1 text-xs text-slate-500">Register &amp; import workers per department</p>
-            </Link>
-            <Link
-              to="/admin/wallet-credits"
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
-            >
-              <p className="text-sm font-semibold text-civic-navy">Add Money to Wallet →</p>
-              <p className="mt-1 text-xs text-slate-500">Manual worker credits from department funds</p>
-            </Link>
-            <Link
-              to="/admin/distributions"
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
-            >
-              <p className="text-sm font-semibold text-civic-navy">Fund Distributions →</p>
-              <p className="mt-1 text-xs text-slate-500">Configure thresholds &amp; review batches</p>
-            </Link>
-            <Link
-              to="/admin/withdrawals"
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-civic-blue"
-            >
-              <p className="text-sm font-semibold text-civic-navy">Worker Withdrawals →</p>
-              <p className="mt-1 text-xs text-slate-500">Approve UPI &amp; Bank payout requests</p>
-            </Link>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-civic-blue" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  Municipal Authority Performance
-                </h2>
-              </div>
-              {summary.disputed_complaints > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  {summary.disputed_complaints} disputed resolution(s)
-                </span>
-              )}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3">Officer</th>
-                    <th className="px-5 py-3">Department</th>
-                    <th className="px-5 py-3">Assigned</th>
-                    <th className="px-5 py-3">Resolved</th>
-                    <th className="px-5 py-3">Overdue</th>
-                    <th className="px-5 py-3">Avg Resolution Time</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(data?.authority_performance || []).map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-3 font-medium text-slate-900">{a.name}</td>
-                      <td className="px-5 py-3 text-xs text-slate-600">{a.department}</td>
-                      <td className="px-5 py-3 font-mono text-xs">{a.assigned_count}</td>
-                      <td className="px-5 py-3 font-mono text-xs text-emerald-700">
-                        {a.resolved_count}
-                      </td>
-                      <td className="px-5 py-3 font-mono text-xs text-red-700">
-                        {a.overdue_count}
-                      </td>
-                      <td className="px-5 py-3 text-xs text-slate-600">
-                        {a.avg_resolution_hours} hrs
-                      </td>
-                    </tr>
+            {/* Recent Administrative Activity */}
+            <Card padding="lg" className="lg:col-span-5">
+              <CardHeader
+                title="Recent governance activity"
+                subtitle="Latest immutable entries from AdminAuditLog"
+              />
+              {auditLogs.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState
+                    title="No audit events logged yet"
+                    description="User, department, category, SLA, and priority override actions appear here."
+                  />
+                </div>
+              ) : (
+                <div className="mt-4 max-h-96 space-y-2 overflow-y-auto pr-1">
+                  {auditLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="rounded-xl border border-slate-200 bg-civic-subtle p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-mono caption-3 text-civic-navy">
+                          <ListBullets className="h-3.5 w-3.5" weight="bold" />
+                          <span>{log.action}</span>
+                        </span>
+                        <span className="caption-5 text-slate-500">
+                          {formatDateTime(log.created_at)}
+                        </span>
+                      </div>
+                      <p className="caption-4 mt-1 text-slate-700">
+                        Target: {log.target_type} ({log.target_id})
+                        {log.actor_username ? ` by ${log.actor_username}` : ""}
+                      </p>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              )}
+            </Card>
           </div>
         </div>
       )}
